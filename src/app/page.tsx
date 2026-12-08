@@ -1,69 +1,197 @@
-import Image from "next/image";
-
+"use client";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { 
+  Card, 
+  CardContent, 
+  CardDescription,
+  CardTitle,
+  CardHeader,
+} from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { authClient } from "@/lib/auth-client";
 export default function Home() {
+  const [isSignup, setIsSignup] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const router = useRouter();
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+
+    setError("");
+    setLoading(true);
+
+    if (isSignup && password !== confirmPassword) {
+      setError("Passwords do not match");
+      setLoading(false);
+      return;
+    }
+
+    try {
+      if (isSignup) {
+        const { error } = await authClient.signUp.email({
+          name,
+          email,
+          password,
+        });
+
+        if (error) {
+          setError(error.message || "Signup failed");
+          return;
+        }
+
+        router.push("./dashboard");
+      } else {
+        const { error } = await authClient.signIn.email({
+          email,
+          password,
+        });
+
+        if (error) {
+          setError(error.message || "Login failed");
+          return;
+        }
+
+        router.push("./dashboard");
+      }
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[#111318] p-4 text-white">
+        <div className="mb-6 text-6xl font-bold tracking-tight">
+            Client<span className="text-blue-500">Desk</span>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+      <Card className="w-full max-w-md border border-[#30343d] bg-[#111318] text-white shadow-x1">
+        <CardHeader className="space-y-2 text-center">
+          <CardTitle className="text-2xl font-semibold">
+            {isSignup ? "Create an Account" : "Welcome Back!"}
+          </CardTitle>
+
+          <CardDescription>
+            {isSignup ? "Enter your details to get started." : "Sign in to your existing account"}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form 
+            className="space-y-5"
+            onSubmit={handleSubmit}
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+            {isSignup && (
+              <div className="space-y-2">
+                <Label htmlFor="name" className="text-gray-300">
+                  Full Name
+                </Label>
+                <Input
+                  id="name"
+                  type="text"
+                  placeholder="Enter your name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="border-[#383d48] bg-[#252933] text-white placeholder:text-gray-500"
+                />
+              </div>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="email" className="text-gray-300">
+                Email
+              </Label>
+              <Input
+                id="email"
+                type="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="border-[#383d48] bg-[#252933] text-white placeholder:text-gray-500"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password" className="text-gray-300">
+                Password
+              </Label>
+              <Input
+                id="password"
+                type="password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="border-[#383d48] bg-[#252933] text-white placeholder:text-gray-500"
+              />
+            </div>
+
+            {isSignup && (
+              <div className="space-y-2">
+                <Label htmlFor="confirmPassword" className="text-gray-300">
+                  Confirm Password
+                </Label>
+                <Input
+                  id="confirmPassword"
+                  type="password"
+                  placeholder="Confirm your password"
+                  className="border-[#383d48] bg-[#252933] text-white placeholder:text-gray-500"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              </div>
+            )}
+
+            <Button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-blue-600 text-white hover:bg-blue-700"
+            >
+              {loading
+                ? "Please wait..."
+                : isSignup
+                  ? "Create Account"
+                  : "Login"}
+            </Button>           
+            {error && (
+              <p className="mt-4 text-center text-sm text-red-400">
+                {error}
+              </p>
+            )}
+          </form>
+          <div className="mt-6 text-center text-sm text-gray-400">
+            {isSignup
+              ? "Already have an account?"
+              : "Don't have an account?"}
+
+            <Button
+              type="button"
+              onClick={() => setIsSignup(!isSignup)}
+              className="ml-1 font-medium text-blue-400 hover:text-blue-300"
+            >
+              {isSignup ? "Login" : "Sign Up"}
+            </Button>
+
+            {!isSignup && (
+              <div className="mt-3">
+                <Button
+                  type="button"
+                  variant="link"
+                  onClick={() => router.push("/forgot-password")}
+                  className="h-auto p-0 text-blue-400 hover:text-blue-300"
+                >
+                  Forgot password?
+                </Button>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </main>
   );
 }
