@@ -172,7 +172,7 @@ export default function Home() {
             <Button
               type="button"
               onClick={() => setIsSignup(!isSignup)}
-              className="ml-1 font-medium text-blue-400 hover:text-blue-300"
+              className="ml-1 font-medium text-blue-400 hover:text-blue-300 bg-transparent p-0 h-auto"
             >
               {isSignup ? "Login" : "Sign Up"}
             </Button>
