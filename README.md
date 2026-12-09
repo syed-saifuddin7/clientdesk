@@ -1,36 +1,158 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<h1 align="center">
+  Client <span style="color: #3B82F6;">Desk</span>
+</h1>
 
-## Getting Started
+A modern CRM and business management application built with Next.js, TypeScript, and Supabase. ClientDesk helps businesses manage customers, products, orders, and business analytics through a clean, responsive dashboard.
 
-First, run the development server:
+**Live Demo:** [https://clientdesk.vercel.app](https://clientdesk1.vercel.app)  
+**GitHub Repository:** [https://github.com/syed-saifuddin7/clientdesk](https://github.com/syed-saifuddin7/clientdesk)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+---
+
+## Features
+
+### Authentication
+- User registration and login
+- Secure authentication with Better Auth
+- Password reset functionality
+- Email integration using Resend
+
+### Customer Management
+- Create, view, edit, and manage customers
+- Customer status tracking
+- Customer details and company information
+- Customer summary statistics
+
+### Product Management
+- Create and manage products
+- Product information and SKU management
+- Product pricing and catalogue management
+
+### Order Management
+- Create and manage customer orders
+- Add multiple products to orders
+- Automatic subtotal, discount, tax, and total calculations
+- Order status management
+- Detailed order information
+
+### Dashboard
+- Total customers, products, orders, and revenue
+- Order status overview
+- Recent orders
+- Top customers
+- Top-selling products
+- Quick navigation to important sections
+
+### Analytics
+- Revenue overview
+- Monthly revenue charts
+- Average order value
+- Customer growth analytics
+- Active and inactive customer distribution
+- Top companies
+- Order status distribution
+- Product performance analytics
+
+---
+
+## Tech Stack
+
+| Technology | Purpose |
+|---|---|
+| Next.js 16 | React framework |
+| TypeScript | Type safety |
+| Tailwind CSS v4 | Styling |
+| shadcn/ui | UI components |
+| Lucide React | Icons |
+| Supabase PostgreSQL | Database |
+| Supabase | Backend infrastructure |
+| Better Auth | Authentication |
+| Resend | Email delivery |
+| TanStack Table | Data tables |
+| Recharts | Analytics and charts |
+| Vercel | Deployment |
+| Git & GitHub | Version control |
+
+## Project Structure
+
+```text
+clientdesk/
+│
+├── public/
+│
+├── src/
+│   ├── app/
+│   │   ├── api/
+│   │   │
+│   │   ├── dashboard/
+│   │   │   ├── analytics/
+│   │   │   ├── customers/
+│   │   │   ├── orders/
+│   │   │   ├── products/
+│   │   │   └── page.tsx
+│   │   │
+│   │   └── ...
+│   │
+│   ├── components/
+│   ├── lib/
+│   └── ...
+│
+├── .gitignore
+├── package.json
+├── tsconfig.json
+└── README.md
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Development Roadmap
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Phase | Description | Status |
+|---|---|---|
+| 1 | Order Management Database Foundation | Completed |
+| 2 | Orders API | Completed |
+| 3 | Orders UI | Completed |
+| 4 | Customer Integration | Completed |
+| 5 | Product Integration | Completed |
+| 6 | Inventory Automation | Deferred |
+| 7 | Payment Management | Deferred |
+| 8 | Unified Dashboard & Analytics | Completed |
+| 9 | Product Images & Storage | Planned |
+| 10 | Advanced Features | Planned |
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## Deployment
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+ClientDesk is deployed using Vercel.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Live application: [https://clientdesk.vercel.app](https://clientdesk.vercel.app)
 
-## Deploy on Vercel
+The project is connected to GitHub for source control and deployment updates.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Future Improvements
+
+- Product image uploads and storage
+- Automated inventory management
+- Payment tracking and management
+- CSV import and export
+- Advanced search and filtering
+- Bulk operations
+- Audit logs and notifications
+- Advanced business reports
+
+---
+
+## Author
+
+**Syed Saifuddin**
+
+Computer Science and Engineering Student
+
+GitHub: [@syed-saifuddin7](https://github.com/syed-saifuddin7)
+
+---
+
+*ClientDesk — Simplifying customer, product, and order management.*
