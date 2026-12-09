@@ -4,7 +4,26 @@
 <h3 align="center">
   Customer & Business Management Platform
 </h3>
+<p align="center">
+  <img src="assets/clientdesk-logo.png" alt="ClientDesk Logo" width="220">
+</p>
 
+<p align="center">
+  A modern CRM and business management platform.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js" />
+  <img src="https://img.shields.io/badge/TypeScript-blue?logo=typescript" />
+  <img src="https://img.shields.io/badge/Supabase-PostgreSQL-3FCF8E?logo=supabase" />
+  <img src="https://img.shields.io/badge/Deployed-Vercel-black?logo=vercel" />
+</p>
+
+<p align="center">
+  <a href="https://clientdesk.vercel.app/">Live Demo</a>
+  ·
+  <a href="https://github.com/syed-saifuddin7/clientdesk">GitHub Repository</a>
+</p>
 A modern CRM and business management application built with Next.js, TypeScript, and Supabase. ClientDesk helps businesses manage customers, products, orders, and business analytics through a clean, responsive dashboard.
 
 **Live Demo:** [https://clientdesk.vercel.app](https://clientdesk1.vercel.app)  
