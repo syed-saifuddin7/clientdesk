@@ -9,10 +9,8 @@ import {
   columnFilteringFeature,
   globalFilteringFeature,
   rowSortingFeature,
-  rowPaginationFeature,
   createFilteredRowModel,
   createSortedRowModel,
-  createPaginatedRowModel,
   sortFn_alphanumeric,
 } from "@tanstack/react-table";
 
@@ -74,14 +72,12 @@ type Order = {
 };
 
 const features = tableFeatures({
-  columnFilteringFeature, // Add this
+  columnFilteringFeature,
   globalFilteringFeature,
   rowSortingFeature,
-  rowPaginationFeature,
 
   filteredRowModel: createFilteredRowModel(),
   sortedRowModel: createSortedRowModel(),
-  paginatedRowModel: createPaginatedRowModel(),
 
   sortFns: {
     alphanumeric: sortFn_alphanumeric,
@@ -142,6 +138,7 @@ function getPaymentStatusStyle(status: Order["payment_status"]) {
 
 export default function OrdersPage() {
   const router = useRouter();
+
   const [orderList, setOrderList] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState("");
@@ -150,6 +147,10 @@ export default function OrdersPage() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [paymentFilter, setPaymentFilter] = useState("All");
   const [dateSort, setDateSort] = useState("newest");
+
+  // Pagination states
+  const [pageIndex, setPageIndex] = useState(0);
+  const pageSize = 5;
 
   // Fetch orders
   useEffect(() => {
@@ -330,37 +331,49 @@ export default function OrdersPage() {
     },
   ];
 
-  const table = useTable({
-    features,
-    columns,
-    data: filteredOrders,
+  // TanStack table: filtering and sorting only
+  const table = useTable(
+    {
+      features,
+      columns,
+      data: filteredOrders,
 
-    globalFilterFn: (row, _columnId, filterValue) => {
-      const order = row.original;
+      globalFilterFn: (row, _columnId, filterValue) => {
+        const order = row.original;
 
-      const searchableText = [
-        order.order_number,
-        order.customer_name,
-        order.customer_email,
-        order.customer_company,
-        order.status,
-        order.payment_status,
-      ]
-        .join(" ")
-        .toLowerCase();
+        const searchableText = [
+          order.order_number,
+          order.customer_name,
+          order.customer_email,
+          order.customer_company,
+          order.status,
+          order.payment_status,
+        ]
+          .join(" ")
+          .toLowerCase();
 
-      return searchableText.includes(
-        String(filterValue ?? "").toLowerCase()
-      );
-    },
-
-    initialState: {
-      pagination: {
-        pageIndex: 0,
-        pageSize: 5,
+        return searchableText.includes(
+          String(filterValue ?? "").toLowerCase()
+        );
       },
     },
-  });
+    (state) => state
+  );
+
+  // Get filtered and sorted rows
+  const allRows = table.getRowModel().rows;
+
+  // Calculate pagination
+  const pageCount = Math.max(
+    Math.ceil(allRows.length / pageSize),
+    1
+  );
+
+  // Get current page rows
+  const paginatedRows = allRows.slice(
+    pageIndex * pageSize,
+    (pageIndex + 1) * pageSize
+  );
 
   // Reset filters and search
   const resetFilters = () => {
@@ -369,7 +382,7 @@ export default function OrdersPage() {
     setDateSort("newest");
 
     table.setGlobalFilter("");
-    table.setPageIndex(0);
+    setPageIndex(0);
   };
 
   return (
@@ -487,18 +500,18 @@ export default function OrdersPage() {
                 value={table.state.globalFilter ?? ""}
                 onChange={(event) => {
                   table.setGlobalFilter(event.target.value);
-                  table.setPageIndex(0);
+                  setPageIndex(0);
                 }}
                 className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-4 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
               />
             </div>
 
             <Button
-                onClick={() => router.push("/dashboard/orders/new")}
-                className="inline-flex shrink-0 flex-row items-center justify-center gap-2 whitespace-nowrap bg-blue-500 text-white transition hover:bg-blue-600 focus:ring-2 focus:ring-blue-500/50"
+              onClick={() => router.push("/dashboard/orders/new")}
+              className="inline-flex shrink-0 flex-row items-center justify-center gap-2 whitespace-nowrap bg-blue-500 text-white transition hover:bg-blue-600 focus:ring-2 focus:ring-blue-500/50"
             >
               <Plus size={18} className="shrink-0" />
-                <span>Create Order</span>
+              <span>Create Order</span>
             </Button>
           </div>
         </div>
@@ -516,7 +529,7 @@ export default function OrdersPage() {
             <button
               type="button"
               onClick={resetFilters}
-              className="flex h-10 items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-medium text-blue-500 transition hover:bg-accent"
+              className="flex h-10 items-center justify-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium text-blue-500 transition hover:bg-accent"
             >
               <RotateCcw size={13} />
               Reset Filters
@@ -535,7 +548,7 @@ export default function OrdersPage() {
                 value={statusFilter}
                 onChange={(event) => {
                   setStatusFilter(event.target.value);
-                  table.setPageIndex(0);
+                  setPageIndex(0);
                 }}
                 className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-blue-500/20"
               >
@@ -560,7 +573,7 @@ export default function OrdersPage() {
                 value={paymentFilter}
                 onChange={(event) => {
                   setPaymentFilter(event.target.value);
-                  table.setPageIndex(0);
+                  setPageIndex(0);
                 }}
                 className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-blue-500/20"
               >
@@ -581,7 +594,7 @@ export default function OrdersPage() {
                 value={dateSort}
                 onChange={(event) => {
                   setDateSort(event.target.value);
-                  table.setPageIndex(0);
+                  setPageIndex(0);
                 }}
                 className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-blue-500/20"
               >
@@ -645,8 +658,8 @@ export default function OrdersPage() {
                     {fetchError}
                   </TableCell>
                 </TableRow>
-              ) : table.getRowModel().rows.length > 0 ? (
-                table.getRowModel().rows.map((row) => (
+              ) : paginatedRows.length > 0 ? (
+                paginatedRows.map((row) => (
                   <TableRow
                     key={row.id}
                     className="transition-colors hover:bg-muted/60"
@@ -675,22 +688,29 @@ export default function OrdersPage() {
         {/* Pagination */}
         <div className="flex items-center justify-between border-t border-border p-4">
           <p className="text-sm text-muted-foreground">
-            Page {table.state.pagination.pageIndex + 1} of{" "}
-            {Math.max(table.getPageCount(), 1)}
+            Page {pageIndex + 1} of {pageCount}
           </p>
 
           <div className="flex gap-2">
             <button
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
+              onClick={() =>
+                setPageIndex((previous) =>
+                  Math.max(previous - 1, 0)
+                )
+              }
+              disabled={pageIndex === 0}
               className="rounded-lg border border-border bg-background px-4 py-2 text-sm transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
             >
               Previous
             </button>
 
             <button
-              onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
+              onClick={() =>
+                setPageIndex((previous) =>
+                  Math.min(previous + 1, pageCount - 1)
+                )
+              }
+              disabled={pageIndex >= pageCount - 1}
               className="rounded-lg border border-border bg-background px-4 py-2 text-sm transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
             >
               Next

@@ -2,17 +2,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
 import {
   useTable,
   tableFeatures,
   columnFilteringFeature,
   globalFilteringFeature,
   rowSortingFeature,
-  rowPaginationFeature,
   createFilteredRowModel,
   createSortedRowModel,
-  createPaginatedRowModel,
   sortFn_alphanumeric,
 } from "@tanstack/react-table";
 
@@ -64,11 +61,9 @@ const features = tableFeatures({
   columnFilteringFeature,
   globalFilteringFeature,
   rowSortingFeature,
-  rowPaginationFeature,
 
   filteredRowModel: createFilteredRowModel(),
   sortedRowModel: createSortedRowModel(),
-  paginatedRowModel: createPaginatedRowModel(),
 
   sortFns: {
     alphanumeric: sortFn_alphanumeric,
@@ -94,6 +89,10 @@ export default function CustomersPage() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [companyFilter, setCompanyFilter] = useState("All");
   const [dateSort, setDateSort] = useState("newest");
+
+  // Pagination states
+  const [pageIndex, setPageIndex] = useState(0);
+  const pageSize = 5;
 
   // Fetch customers
   useEffect(() => {
@@ -211,6 +210,7 @@ export default function CustomersPage() {
         savedCustomer,
         ...previous,
       ]);
+      setPageIndex(0);
     }
 
     setSelectedCustomer(null);
@@ -352,35 +352,50 @@ export default function CustomersPage() {
     },
   ];
 
-  const table = useTable({
-    features,
-    columns,
-    data: filteredCustomers,
+  // TanStack table: filtering and sorting only
+  const table = useTable(
+    {
+      features,
+      columns,
+      data: filteredCustomers,
 
-    globalFilterFn: (row, _columnId, filterValue) => {
-      const customer = row.original;
+      globalFilterFn: (row, _columnId, filterValue) => {
+        const customer = row.original;
 
-      const searchableText = [
-        customer.name,
-        customer.email,
-        customer.company,
-        customer.phone,
-      ]
-        .join(" ")
-        .toLowerCase();
+        const searchableText = [
+          customer.name,
+          customer.email,
+          customer.company,
+          customer.phone,
+        ]
+          .join(" ")
+          .toLowerCase();
 
-      return searchableText.includes(
-        String(filterValue ?? "").toLowerCase()
-      );
-    },
-
-    initialState: {
-      pagination: {
-        pageIndex: 0,
-        pageSize: 5,
+        return searchableText.includes(
+          String(filterValue ?? "").toLowerCase()
+        );
       },
     },
-  });
+    (state) => state
+  );
+
+  // Get all filtered and sorted rows
+  const allRows = table.getRowModel().rows;
+
+  // Calculate pagination
+  const pageCount = Math.max(
+    Math.ceil(allRows.length / pageSize),
+    1
+  );
+
+  // Get rows for current page
+  const paginatedRows = allRows.slice(
+    pageIndex * pageSize,
+    (pageIndex + 1) * pageSize
+  );
+
+  // Keep page index valid when filters or data change
+
 
   // Reset all filters and search
   const resetFilters = () => {
@@ -389,7 +404,7 @@ export default function CustomersPage() {
     setDateSort("newest");
 
     table.setGlobalFilter("");
-    table.setPageIndex(0);
+    setPageIndex(0);
   };
 
   return (
@@ -434,7 +449,7 @@ export default function CustomersPage() {
                 value={table.state.globalFilter ?? ""}
                 onChange={(event) => {
                   table.setGlobalFilter(event.target.value);
-                  table.setPageIndex(0);
+                  setPageIndex(0);
                 }}
                 className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-4 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
               />
@@ -485,7 +500,7 @@ export default function CustomersPage() {
                 value={statusFilter}
                 onChange={(event) => {
                   setStatusFilter(event.target.value);
-                  table.setPageIndex(0);
+                  setPageIndex(0);
                 }}
                 className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-blue-500/20"
               >
@@ -505,7 +520,7 @@ export default function CustomersPage() {
                 value={companyFilter}
                 onChange={(event) => {
                   setCompanyFilter(event.target.value);
-                  table.setPageIndex(0);
+                  setPageIndex(0);
                 }}
                 className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-blue-500/20"
               >
@@ -529,7 +544,7 @@ export default function CustomersPage() {
                 value={dateSort}
                 onChange={(event) => {
                   setDateSort(event.target.value);
-                  table.setPageIndex(0);
+                  setPageIndex(0);
                 }}
                 className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-blue-500/20"
               >
@@ -593,8 +608,8 @@ export default function CustomersPage() {
                     {fetchError}
                   </TableCell>
                 </TableRow>
-              ) : table.getRowModel().rows.length > 0 ? (
-                table.getRowModel().rows.map((row) => (
+              ) : paginatedRows.length > 0 ? (
+                paginatedRows.map((row) => (
                   <TableRow
                     key={row.id}
                     className="transition-colors hover:bg-muted/60"
@@ -623,22 +638,29 @@ export default function CustomersPage() {
         {/* Pagination */}
         <div className="flex items-center justify-between border-t border-border p-4">
           <p className="text-sm text-muted-foreground">
-            Page {table.state.pagination.pageIndex + 1} of{" "}
-            {Math.max(table.getPageCount(), 1)}
+            Page {pageIndex + 1} of {pageCount}
           </p>
 
           <div className="flex gap-2">
             <button
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
+              onClick={() =>
+                setPageIndex((previous) =>
+                  Math.max(previous - 1, 0)
+                )
+              }
+              disabled={pageIndex === 0}
               className="rounded-lg border border-border bg-background px-4 py-2 text-sm transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
             >
               Previous
             </button>
 
             <button
-              onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
+              onClick={() =>
+                setPageIndex((previous) =>
+                  Math.min(previous + 1, pageCount - 1)
+                )
+              }
+              disabled={pageIndex >= pageCount - 1}
               className="rounded-lg border border-border bg-background px-4 py-2 text-sm transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
             >
               Next
