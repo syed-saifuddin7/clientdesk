@@ -1,6 +1,13 @@
-<h1 align="center">
-  Client <span style="color: #3B82F6;">Desk</span>
-</h1>
+<p align="center">
+  <img src="assets/clientdesk-logo.png" alt="ClientDesk Logo" width="220">
+</p>
+<h3 align="center">
+  Customer & Business Management Platform
+</h3>
+
+<p align="center">
+  A modern CRM built with Next.js, TypeScript and Supabase.
+</p>
 
 A modern CRM and business management application built with Next.js, TypeScript, and Supabase. ClientDesk helps businesses manage customers, products, orders, and business analytics through a clean, responsive dashboard.
 
