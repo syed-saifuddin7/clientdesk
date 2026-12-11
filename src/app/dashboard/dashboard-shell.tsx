@@ -1,10 +1,10 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-
+import { useAuthTransition } from "@/components/auth-transition-provider";
 import { authClient } from "@/lib/auth-client";
 
 import {
@@ -49,7 +49,7 @@ export default function DashboardLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-
+  const { completeTransition } = useAuthTransition();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -61,7 +61,11 @@ export default function DashboardLayout({
   );
 
   const { data: session } = authClient.useSession();
-
+    useEffect(() => {
+      if (session?.user) {
+      completeTransition();
+      }
+    }, [session, completeTransition]);
   const menuItems = [
     {
       name: "Overview",

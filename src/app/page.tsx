@@ -11,6 +11,7 @@ import {
   CardHeader,
 } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { useAuthTransition } from "@/components/auth-transition-provider";
 import { authClient } from "@/lib/auth-client";
 export default function Home() {
   const [isSignup, setIsSignup] = useState(false);
@@ -21,7 +22,7 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const router = useRouter();
-
+  const { startTransition } = useAuthTransition();
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
@@ -47,7 +48,8 @@ export default function Home() {
           return;
         }
 
-        router.push("./dashboard");
+        startTransition();
+        router.push("/dashboard");
       } else {
         const { error } = await authClient.signIn.email({
           email,
@@ -59,7 +61,8 @@ export default function Home() {
           return;
         }
 
-        router.push("./dashboard");
+        startTransition();
+        router.push("/dashboard");
       }
     } catch {
       setError("Something went wrong. Please try again.");
