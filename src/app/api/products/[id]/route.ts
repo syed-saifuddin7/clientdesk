@@ -40,6 +40,8 @@ export async function GET(
          p.name,
          p.sku,
          p.description,
+         p.image_url,
+         p.image_path,
          p.price,
          p.stock,
          p.brand_id,

@@ -2,8 +2,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 
 import {
   ArrowLeft,
@@ -25,6 +27,8 @@ type Product = {
   name: string;
   sku: string | null;
   description: string | null;
+  image_url: string | null;
+  image_path: string | null;
   price: number | string;
   stock: number;
   brand_id: number | string;
@@ -50,6 +54,14 @@ type ProductOrder = {
   total: number | string;
 };
 
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+const ALLOWED_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
 export default function ProductDetailsPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -57,6 +69,10 @@ export default function ProductDetailsPage() {
   const [product, setProduct] = useState<Product | null>(null);
   const [brands, setBrands] = useState<Option[]>([]);
   const [categories, setCategories] = useState<Option[]>([]);
+
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [removeImage, setRemoveImage] = useState(false);
 
   const [recentOrders, setRecentOrders] = useState<ProductOrder[]>([]);
   const [totalUnitsSold, setTotalUnitsSold] = useState(0);
@@ -144,42 +160,89 @@ export default function ProductDetailsPage() {
     };
   }, [params.id]);
 
+  // Fetch product sales
   useEffect(() => {
-  let cancelled = false;
+    let cancelled = false;
 
-  async function loadSales() {
-    try {
-      const response = await fetch(
-        `/api/orders?product_id=${params.id}`
-      );
+    async function loadSales() {
+      try {
+        const response = await fetch(
+          `/api/orders?product_id=${params.id}`
+        );
 
-      const data = await response.json();
+        const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to load sales");
+        if (!response.ok) {
+          throw new Error(data.error || "Failed to load sales");
+        }
+
+        if (cancelled) return;
+
+        setRecentOrders(data.orders || []);
+        setTotalUnitsSold(data.productSummary?.totalUnitsSold || 0);
+        setTotalRevenue(data.productSummary?.totalRevenue || 0);
+      } catch (error) {
+        console.error("Product sales error:", error);
+      } finally {
+        if (!cancelled) setSalesLoading(false);
       }
-
-      if (cancelled) return;
-
-      setRecentOrders(data.orders || []);
-      setTotalUnitsSold(data.productSummary?.totalUnitsSold || 0);
-      setTotalRevenue(data.productSummary?.totalRevenue || 0);
-    } catch (error) {
-      console.error("Product sales error:", error);
-    } finally {
-      if (!cancelled) setSalesLoading(false);
     }
+
+    loadSales();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [params.id]);
+
+  // Clean up temporary image preview URLs
+  useEffect(() => {
+    return () => {
+      if (imagePreview) {
+        URL.revokeObjectURL(imagePreview);
+      }
+    };
+  }, [imagePreview]);
+
+  // Select a product image
+  function handleImageSelect(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      setError("Only JPEG, PNG and WebP images are allowed.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      setError("Image must be smaller than 5 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+    setSelectedImage(file);
+    setRemoveImage(false);
+    setImagePreview(URL.createObjectURL(file));
+
+    // Allows selecting the same file again later
+    e.target.value = "";
   }
 
-  loadSales();
-
-  return () => {
-    cancelled = true;
-  };
-}, [params.id]);
+  // Remove the selected or existing image
+  function handleRemoveImage() {
+    setSelectedImage(null);
+    setImagePreview(null);
+    setRemoveImage(true);
+    setError("");
+    setSuccess("");
+  }
 
   // Save product changes
-  async function handleSave(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     setError("");
@@ -216,21 +279,68 @@ export default function ProductDetailsPage() {
     try {
       setSaving(true);
 
+      let imageUrl = product?.image_url ?? null;
+      let imagePath = product?.image_path ?? null;
+
+      // Upload the selected image first
+      if (selectedImage) {
+        const formData = new FormData();
+        formData.append("image", selectedImage);
+
+        const uploadResponse = await fetch(
+          "/api/products/upload-image",
+          {
+            method: "POST",
+            body: formData,
+          }
+        );
+
+        const uploadData = await uploadResponse.json();
+
+        if (!uploadResponse.ok) {
+          throw new Error(
+            uploadData.error || "Failed to upload product image"
+          );
+        }
+
+        if (!uploadData.imageUrl || !uploadData.filePath) {
+          throw new Error("Image upload returned incomplete information.");
+        }
+
+        imageUrl = uploadData.imageUrl;
+        imagePath = uploadData.filePath;
+      }
+
+      // Remove the image if requested
+      if (removeImage) {
+        imageUrl = null;
+        imagePath = null;
+      }
+
+      // Prepare the product update
+      const updateData: Record<string, unknown> = {
+        id: product?.id,
+        name: name.trim(),
+        sku: sku.trim(),
+        description: description.trim(),
+        price: Number(price),
+        stock: Number(stock),
+        brand_id: brandId,
+        category_id: categoryId,
+      };
+
+      // Only send image fields when an image change was requested
+      if (selectedImage || removeImage) {
+        updateData.image_url = imageUrl;
+        updateData.image_path = imagePath;
+      }
+
       const response = await fetch("/api/products", {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          id: product?.id,
-          name: name.trim(),
-          sku: sku.trim(),
-          description: description.trim(),
-          price: Number(price),
-          stock: Number(stock),
-          brand_id: brandId,
-          category_id: categoryId,
-        }),
+        body: JSON.stringify(updateData),
       });
 
       const data = await response.json();
@@ -240,6 +350,7 @@ export default function ProductDetailsPage() {
       }
 
       setProduct(data);
+
       setName(data.name || "");
       setSku(data.sku || "");
       setBrandId(String(data.brand_id));
@@ -247,6 +358,11 @@ export default function ProductDetailsPage() {
       setPrice(String(data.price));
       setStock(String(data.stock));
       setDescription(data.description || "");
+
+      // Reset image editing state
+      setSelectedImage(null);
+      setImagePreview(null);
+      setRemoveImage(false);
 
       setSuccess("Product updated successfully.");
     } catch (err) {
@@ -289,6 +405,7 @@ export default function ProductDetailsPage() {
           ? err.message
           : "Failed to delete product"
       );
+
       setDeleting(false);
       setShowDeleteDialog(false);
     }
@@ -336,6 +453,10 @@ export default function ProductDetailsPage() {
       </div>
     );
   }
+
+  const displayImage = removeImage
+    ? null
+    : imagePreview || product.image_url;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
@@ -400,130 +521,130 @@ export default function ProductDetailsPage() {
         </div>
       </div>
 
-{/* Product Sales Overview */}
-<section className="space-y-4">
-  <div>
-    <h2 className="text-lg font-semibold">Sales Overview</h2>
-    <p className="mt-1 text-sm text-muted-foreground">
-      Performance and sales information for this product.
-    </p>
-  </div>
+      {/* Product Sales Overview */}
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold">Sales Overview</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Performance and sales information for this product.
+          </p>
+        </div>
 
-  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-    <div className="rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">Current Stock</p>
-        <Package className="h-5 w-5 text-blue-500" />
-      </div>
-      <p className="mt-3 text-2xl font-semibold">
-        {product.stock}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Available units
-      </p>
-    </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">Current Stock</p>
+              <Package className="h-5 w-5 text-blue-500" />
+            </div>
+            <p className="mt-3 text-2xl font-semibold">
+              {product.stock}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Available units
+            </p>
+          </div>
 
-    <div className="rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">Units Sold</p>
-        <ShoppingCart className="h-5 w-5 text-green-500" />
-      </div>
-      <p className="mt-3 text-2xl font-semibold">
-        {salesLoading ? "..." : totalUnitsSold}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Excluding cancelled orders
-      </p>
-    </div>
+          <div className="rounded-xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">Units Sold</p>
+              <ShoppingCart className="h-5 w-5 text-green-500" />
+            </div>
+            <p className="mt-3 text-2xl font-semibold">
+              {salesLoading ? "..." : totalUnitsSold}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Excluding cancelled orders
+            </p>
+          </div>
 
-    <div className="rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">Total Revenue</p>
-        <TrendingUp className="h-5 w-5 text-purple-500" />
-      </div>
-      <p className="mt-3 text-2xl font-semibold">
-        {salesLoading
-          ? "..."
-          : `₹${totalRevenue.toLocaleString("en-IN", {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}`}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Revenue excluding cancelled orders
-      </p>
-    </div>
-  </div>
-</section>
+          <div className="rounded-xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">Total Revenue</p>
+              <TrendingUp className="h-5 w-5 text-purple-500" />
+            </div>
+            <p className="mt-3 text-2xl font-semibold">
+              {salesLoading
+                ? "..."
+                : `₹${totalRevenue.toLocaleString("en-IN", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}`}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Revenue excluding cancelled orders
+            </p>
+          </div>
+        </div>
+      </section>
 
-{/* Recent Orders */}
-<section className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6">
-  <div>
-    <h2 className="font-semibold">Recent Orders</h2>
-    <p className="mt-1 text-sm text-muted-foreground">
-      Orders containing this product.
-    </p>
-  </div>
+      {/* Recent Orders */}
+      <section className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6">
+        <div>
+          <h2 className="font-semibold">Recent Orders</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Orders containing this product.
+          </p>
+        </div>
 
-  {salesLoading ? (
-    <p className="py-6 text-center text-sm text-muted-foreground">
-      Loading orders...
-    </p>
-  ) : recentOrders.length === 0 ? (
-    <p className="py-8 text-center text-sm text-muted-foreground">
-      No orders found for this product yet.
-    </p>
-  ) : (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-border text-left text-muted-foreground">
-            <th className="pb-3 font-medium">Order</th>
-            <th className="pb-3 font-medium">Customer</th>
-            <th className="pb-3 font-medium">Date</th>
-            <th className="pb-3 font-medium">Status</th>
-            <th className="pb-3 text-right font-medium">Order Total</th>
-          </tr>
-        </thead>
+        {salesLoading ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            Loading orders...
+          </p>
+        ) : recentOrders.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No orders found for this product yet.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-muted-foreground">
+                  <th className="pb-3 font-medium">Order</th>
+                  <th className="pb-3 font-medium">Customer</th>
+                  <th className="pb-3 font-medium">Date</th>
+                  <th className="pb-3 font-medium">Status</th>
+                  <th className="pb-3 text-right font-medium">Order Total</th>
+                </tr>
+              </thead>
 
-        <tbody>
-          {recentOrders.slice(0, 5).map((order) => (
-            <tr key={order.id} className="border-b border-border last:border-0">
-              <td className="py-4">
-                <Link
-                  href={`/dashboard/orders/${order.id}`}
-                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                >
-                  {order.order_number}
-                </Link>
-              </td>
+              <tbody>
+                {recentOrders.slice(0, 5).map((order) => (
+                  <tr key={order.id} className="border-b border-border last:border-0">
+                    <td className="py-4">
+                      <Link
+                        href={`/dashboard/orders/${order.id}`}
+                        className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        {order.order_number}
+                      </Link>
+                    </td>
 
-              <td className="py-4">{order.customer_name}</td>
+                    <td className="py-4">{order.customer_name}</td>
 
-              <td className="py-4 whitespace-nowrap">
-                {formatDate(order.order_date)}
-              </td>
+                    <td className="py-4 whitespace-nowrap">
+                      {formatDate(order.order_date)}
+                    </td>
 
-              <td className="py-4">
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs">
-                  {order.status}
-                </span>
-              </td>
+                    <td className="py-4">
+                      <span className="rounded-full bg-muted px-2.5 py-1 text-xs">
+                        {order.status}
+                      </span>
+                    </td>
 
-              <td className="py-4 text-right whitespace-nowrap">
-                ₹{Number(order.total).toLocaleString("en-IN")}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )}
-</section>
+                    <td className="py-4 text-right whitespace-nowrap">
+                      ₹{Number(order.total).toLocaleString("en-IN")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <form onSubmit={handleSave} className="space-y-6">
 
-        {/* Image section */}
+        {/* Product Images */}
         <section className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6">
           <div>
             <h2 className="flex items-center gap-2 font-semibold">
@@ -532,26 +653,92 @@ export default function ProductDetailsPage() {
             </h2>
 
             <p className="mt-1 text-sm text-muted-foreground">
-              Manage the product cover image and gallery.
+              Upload, replace or remove the product cover image.
             </p>
           </div>
 
-          <div className="flex min-h-52 flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/20 p-6 text-center">
-            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-              <ImagePlus className="h-7 w-7 text-muted-foreground" />
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+            {/* Image preview */}
+            <div className="relative flex h-64 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/20 sm:w-64">
+              {displayImage ? (
+                <Image
+                  src={displayImage}
+                  alt={product.name}
+                  fill
+                  unoptimized
+                  sizes="(max-width: 640px) 100vw, 256px"
+                  className="object-contain p-2"
+                />
+              ) : (
+                <div className="flex flex-col items-center text-center">
+                  <ImagePlus className="mb-3 h-10 w-10 text-muted-foreground" />
+                  <p className="text-sm font-medium">
+                    No product image
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Upload an image to get started.
+                  </p>
+                </div>
+              )}
             </div>
 
-            <p className="font-medium">
-              No product images yet
-            </p>
+            {/* Image actions */}
+            <div className="flex flex-col items-start gap-3">
+              <div>
+                <p className="font-medium">
+                  {imagePreview
+                    ? "New image selected"
+                    : product.image_url && !removeImage
+                      ? "Current product image"
+                      : "No image uploaded"}
+                </p>
 
-            <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-              Product cover images and image galleries will be available here.
-            </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {imagePreview
+                    ? "Your new image will be uploaded when you save."
+                    : product.image_url && !removeImage
+                      ? "You can replace or remove this image."
+                      : "Add a cover image to this product."}
+                </p>
+              </div>
 
-            <span className="mt-4 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
-              Image uploads coming soon
-            </span>
+              <input
+                id="product-image-upload"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleImageSelect}
+                className="hidden"
+              />
+
+              <label
+                htmlFor="product-image-upload"
+                className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-medium transition hover:bg-accent"
+              >
+                <ImagePlus className="h-4 w-4" />
+                {displayImage ? "Replace Image" : "Upload Image"}
+              </label>
+
+              {displayImage && (
+                <button
+                  type="button"
+                  onClick={handleRemoveImage}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-red-500/30 px-4 text-sm font-medium text-red-500 transition hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Remove Image
+                </button>
+              )}
+
+              <p className="text-xs text-muted-foreground">
+                JPEG, PNG or WebP. Maximum file size: 5 MB.
+              </p>
+
+              {(selectedImage || removeImage) && (
+                <p className="text-xs text-blue-600 dark:text-blue-400">
+                  Remember to click Save Changes to apply your image changes.
+                </p>
+              )}
+            </div>
           </div>
         </section>
 

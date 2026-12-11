@@ -2,7 +2,10 @@
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/database";
 import { auth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 import { headers } from "next/headers";
+
+const STORAGE_BUCKET = "product-images";
 
 async function getAuthenticatedSession() {
   return auth.api.getSession({
@@ -10,7 +13,6 @@ async function getAuthenticatedSession() {
   });
 }
 
-// Safely extract PostgreSQL error codes
 function getDatabaseErrorCode(error: unknown): string | undefined {
   if (
     typeof error === "object" &&
@@ -22,6 +24,64 @@ function getDatabaseErrorCode(error: unknown): string | undefined {
   }
 
   return undefined;
+}
+
+// Only allow storage paths belonging to the authenticated user.
+function getOwnedStoragePath(
+  path: unknown,
+  userId: string
+): string | null {
+  if (typeof path !== "string" || !path.trim()) {
+    return null;
+  }
+
+  const cleanPath = path.trim();
+
+  if (
+    !cleanPath.startsWith(`${userId}/`) ||
+    cleanPath.includes("..") ||
+    cleanPath.startsWith("/")
+  ) {
+    return null;
+  }
+
+  return cleanPath;
+}
+
+// Recover the path for older images that don't have image_path saved.
+function getStoragePathFromUrl(
+  imageUrl: string | null,
+  userId: string
+): string | null {
+  if (!imageUrl) return null;
+
+  try {
+    const url = new URL(imageUrl);
+    const marker = `/storage/v1/object/public/${STORAGE_BUCKET}/`;
+
+    if (!url.pathname.includes(marker)) {
+      return null;
+    }
+
+    const encodedPath = url.pathname.split(marker)[1];
+    const decodedPath = decodeURIComponent(encodedPath);
+
+    return getOwnedStoragePath(decodedPath, userId);
+  } catch {
+    return null;
+  }
+}
+
+async function deleteStorageImage(path: string | null) {
+  if (!path) return;
+
+  const { error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .remove([path]);
+
+  if (error) {
+    console.error("Storage image deletion error:", error.message);
+  }
 }
 
 // GET: Fetch products and inventory summary
@@ -43,6 +103,8 @@ export async function GET() {
            p.name,
            p.sku,
            p.description,
+           p.image_url,
+           p.image_path,
            p.price,
            p.stock,
            p.brand_id,
@@ -106,6 +168,48 @@ export async function POST(request: Request) {
 
     const body = await request.json();
 
+    const imageUrl =
+      typeof body.image_url === "string"
+        ? body.image_url.trim() || null
+        : null;
+
+    if (
+      body.image_url !== undefined &&
+      body.image_url !== null &&
+      typeof body.image_url !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "Image URL must be valid text" },
+        { status: 400 }
+      );
+    }
+
+    if (imageUrl && !imageUrl.startsWith("https://")) {
+      return NextResponse.json(
+        { error: "Image URL must be a valid HTTPS URL" },
+        { status: 400 }
+      );
+    }
+
+    const imagePath =
+      body.image_path == null
+        ? null
+        : getOwnedStoragePath(body.image_path, session.user.id);
+
+    if (body.image_path != null && !imagePath) {
+      return NextResponse.json(
+        { error: "Invalid image storage path" },
+        { status: 400 }
+      );
+    }
+
+    if (imagePath && !imageUrl) {
+      return NextResponse.json(
+        { error: "An image URL is required when an image path is provided" },
+        { status: 400 }
+      );
+    }
+
     const name =
       typeof body.name === "string" ? body.name.trim() : "";
 
@@ -131,12 +235,10 @@ export async function POST(request: Request) {
     }
 
     if (
-      (typeof brandId !== "string" &&
-        typeof brandId !== "number") ||
+      (typeof brandId !== "string" && typeof brandId !== "number") ||
       !/^\d+$/.test(String(brandId)) ||
       Number(brandId) <= 0 ||
-      (typeof categoryId !== "string" &&
-        typeof categoryId !== "number") ||
+      (typeof categoryId !== "string" && typeof categoryId !== "number") ||
       !/^\d+$/.test(String(categoryId)) ||
       Number(categoryId) <= 0
     ) {
@@ -196,21 +298,25 @@ export async function POST(request: Request) {
 
     const result = await pool.query(
       `INSERT INTO public.products (
-         name,
-         sku,
-         description,
-         price,
-         stock,
-         brand_id,
-         category_id,
-         user_id
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id`,
+        name,
+        sku,
+        description,
+        image_url,
+        image_path,
+        price,
+        stock,
+        brand_id,
+        category_id,
+        user_id
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      RETURNING id`,
       [
         name,
         sku || null,
         description || null,
+        imageUrl,
+        imagePath,
         price,
         stock,
         brandId,
@@ -225,6 +331,8 @@ export async function POST(request: Request) {
          p.name,
          p.sku,
          p.description,
+         p.image_url,
+         p.image_path,
          p.price,
          p.stock,
          p.brand_id,
@@ -381,24 +489,112 @@ export async function PUT(request: Request) {
       );
     }
 
+    // Get the current image before updating the product.
+    const currentResult = await pool.query(
+      `SELECT image_url, image_path
+       FROM public.products
+       WHERE id = $1 AND user_id = $2`,
+      [id, session.user.id]
+    );
+
+    if (currentResult.rowCount === 0) {
+      return NextResponse.json(
+        { error: "Product not found" },
+        { status: 404 }
+      );
+    }
+
+    const currentProduct = currentResult.rows[0];
+
+    const hasImageUrl = Object.prototype.hasOwnProperty.call(
+      body,
+      "image_url"
+    );
+
+    const hasImagePath = Object.prototype.hasOwnProperty.call(
+      body,
+      "image_path"
+    );
+
+    let imageUrl = currentProduct.image_url as string | null;
+    let imagePath = currentProduct.image_path as string | null;
+
+    if (hasImageUrl) {
+      if (
+        body.image_url !== null &&
+        typeof body.image_url !== "string"
+      ) {
+        return NextResponse.json(
+          { error: "Image URL must be valid text" },
+          { status: 400 }
+        );
+      }
+
+      imageUrl =
+        typeof body.image_url === "string"
+          ? body.image_url.trim() || null
+          : null;
+
+      if (imageUrl && !imageUrl.startsWith("https://")) {
+        return NextResponse.json(
+          { error: "Image URL must be a valid HTTPS URL" },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (hasImagePath) {
+      imagePath =
+        body.image_path === null
+          ? null
+          : getOwnedStoragePath(body.image_path, session.user.id);
+
+      if (body.image_path !== null && !imagePath) {
+        return NextResponse.json(
+          { error: "Invalid image storage path" },
+          { status: 400 }
+        );
+      }
+    } else if (hasImageUrl && imageUrl !== currentProduct.image_url) {
+      imagePath = null;
+    }
+
+    if (!imageUrl) {
+      imagePath = null;
+    }
+
+    const oldImagePath =
+      getOwnedStoragePath(
+        currentProduct.image_path,
+        session.user.id
+      ) ||
+      getStoragePathFromUrl(
+        currentProduct.image_url,
+        session.user.id
+      );
+
     const result = await pool.query(
       `UPDATE public.products
        SET
          name = $1,
          sku = $2,
          description = $3,
-         price = $4,
-         stock = $5,
-         brand_id = $6,
-         category_id = $7,
+         image_url = $4,
+         image_path = $5,
+         price = $6,
+         stock = $7,
+         brand_id = $8,
+         category_id = $9,
          updated_at = NOW()
-       WHERE id = $8
-         AND user_id = $9
+       WHERE id = $10
+         AND user_id = $11
        RETURNING id`,
       [
         name,
         sku,
         description,
+        imageUrl,
+        imagePath,
         price,
         stock,
         brandId,
@@ -415,12 +611,19 @@ export async function PUT(request: Request) {
       );
     }
 
+    // Delete the previous image only after the database update succeeds.
+    if (oldImagePath && oldImagePath !== imagePath) {
+      await deleteStorageImage(oldImagePath);
+    }
+
     const updatedProduct = await pool.query(
       `SELECT
          p.id,
          p.name,
          p.sku,
          p.description,
+         p.image_url,
+         p.image_path,
          p.price,
          p.stock,
          p.brand_id,
@@ -490,6 +693,26 @@ export async function DELETE(request: Request) {
       );
     }
 
+    const productResult = await pool.query(
+      `SELECT image_url, image_path
+       FROM public.products
+       WHERE id = $1 AND user_id = $2`,
+      [productId, session.user.id]
+    );
+
+    if (productResult.rowCount === 0) {
+      return NextResponse.json(
+        { error: "Product not found" },
+        { status: 404 }
+      );
+    }
+
+    const product = productResult.rows[0];
+
+    const imagePath =
+      getOwnedStoragePath(product.image_path, session.user.id) ||
+      getStoragePathFromUrl(product.image_url, session.user.id);
+
     const result = await pool.query(
       `DELETE FROM public.products
        WHERE id = $1
@@ -504,6 +727,8 @@ export async function DELETE(request: Request) {
         { status: 404 }
       );
     }
+
+    await deleteStorageImage(imagePath);
 
     return NextResponse.json({
       message: "Product deleted successfully",

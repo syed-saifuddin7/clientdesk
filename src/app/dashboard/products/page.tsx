@@ -1,5 +1,7 @@
 
 "use client";
+
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -26,6 +28,7 @@ type Product = {
   category_id: number;
   brand: string;
   category: string;
+  image_url: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -229,7 +232,6 @@ export default function ProductsPage() {
         </Link>
       </div>
 
-
       {/* Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <div className="rounded-xl border border-border bg-card p-5">
@@ -379,6 +381,7 @@ export default function ProductsPage() {
             className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
+
         <p className="text-xs text-muted-foreground">
           Date filters apply to product creation dates.
         </p>
@@ -435,7 +438,7 @@ export default function ProductsPage() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[750px] text-left text-sm">
+              <table className="w-full min-w-[800px] text-left text-sm">
                 <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
                   <tr>
                     <th className="px-5 py-3 font-medium">
@@ -464,12 +467,32 @@ export default function ProductsPage() {
                       }}
                       className="cursor-pointer transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
-                      <td className="px-5 py-4">
-                        <div className="font-medium">
-                          {product.name}
-                        </div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          SKU: {product.sku || "—"}
+                      {/* Product Image and Name */}
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/40">
+                            {product.image_url ? (
+                              <Image
+                                src={product.image_url}
+                                alt={product.name}
+                                fill
+                                unoptimized
+                                sizes="48px"
+                                className="object-contain p-1"
+                              />
+                            ) : (
+                              <Package className="h-5 w-5 text-muted-foreground/50" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="font-medium">
+                              {product.name}
+                            </div>
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              SKU: {product.sku || "—"}
+                            </div>
+                          </div>
                         </div>
                       </td>
 

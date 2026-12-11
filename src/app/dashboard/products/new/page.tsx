@@ -9,6 +9,8 @@ import {
   Package,
   Save,
   Loader2,
+  ImagePlus,
+  X,
 } from "lucide-react";
 
 type Option = {
@@ -29,6 +31,9 @@ export default function NewProductPage() {
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("");
   const [description, setDescription] = useState("");
+
+  const [image, setImage] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState("");
 
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -82,6 +87,41 @@ export default function NewProductPage() {
     };
   }, []);
 
+  // Clean up image preview URL
+  useEffect(() => {
+    return () => {
+      if (imagePreview) {
+        URL.revokeObjectURL(imagePreview);
+      }
+    };
+  }, [imagePreview]);
+
+  // Handle image selection
+  function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    setError("");
+
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+
+    if (!allowedTypes.includes(file.type)) {
+      setError("Only JPEG, PNG and WebP images are allowed");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Image must be smaller than 5 MB");
+      e.target.value = "";
+      return;
+    }
+
+    setImage(file);
+    setImagePreview(URL.createObjectURL(file));
+  }
+
   // Create product
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -97,7 +137,11 @@ export default function NewProductPage() {
       return;
     }
 
-    if (price.trim() === "" || Number(price) < 0 || !Number.isFinite(Number(price))) {
+    if (
+      price.trim() === "" ||
+      Number(price) < 0 ||
+      !Number.isFinite(Number(price))
+    ) {
       setError("Enter a valid non-negative price");
       return;
     }
@@ -114,6 +158,29 @@ export default function NewProductPage() {
     try {
       setSaving(true);
 
+      let imageUrl: string | null = null;
+      let imagePath: string | null = null;
+      // Upload image if one was selected
+      if (image) {
+        const formData = new FormData();
+        formData.append("image", image);
+
+        const uploadResponse = await fetch("/api/products/upload-image", {
+          method: "POST",
+          body: formData,
+        });
+
+        const uploadData = await uploadResponse.json();
+
+        if (!uploadResponse.ok) {
+          throw new Error(uploadData.error || "Failed to upload image");
+        }
+
+        imageUrl = uploadData.imageUrl;
+        imagePath = uploadData.filePath;
+      }
+
+      // Create product
       const response = await fetch("/api/products", {
         method: "POST",
         headers: {
@@ -127,6 +194,8 @@ export default function NewProductPage() {
           price: Number(price),
           stock: Number(stock),
           description: description.trim(),
+          image_url: imageUrl,
+          image_path: imagePath,
         }),
       });
 
@@ -217,6 +286,69 @@ export default function NewProductPage() {
               </p>
             </div>
           </div>
+        </section>
+
+        {/* Product Image */}
+        <section className="space-y-5 rounded-xl border border-border bg-card p-5 sm:p-6">
+          <div>
+            <h2 className="font-semibold">Product Image</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Upload an image of your product (optional).
+            </p>
+          </div>
+
+          {imagePreview ? (
+            <div className="relative w-fit">
+              <img
+                src={imagePreview}
+                alt="Product preview"
+                className="h-48 w-48 rounded-xl border border-border object-cover"
+              />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setImage(null);
+                  setImagePreview("");
+                }}
+                className="absolute -right-2 -top-2 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-sm transition hover:bg-accent"
+                aria-label="Remove selected image"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <label
+              htmlFor="product-image"
+              className="flex min-h-44 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/20 px-4 py-8 text-center transition hover:border-blue-500/50 hover:bg-muted/40"
+            >
+              <ImagePlus className="mb-3 h-9 w-9 text-muted-foreground" />
+              <span className="text-sm font-medium">
+                Click to upload an image
+              </span>
+              <span className="mt-1 text-xs text-muted-foreground">
+                JPEG, PNG or WebP · Maximum 5 MB
+              </span>
+            </label>
+          )}
+
+          <input
+            id="product-image"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleImageChange}
+            className="hidden"
+          />
+
+          {imagePreview && (
+            <label
+              htmlFor="product-image"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium transition hover:bg-accent"
+            >
+              <ImagePlus className="h-4 w-4" />
+              Change Image
+            </label>
+          )}
         </section>
 
         {/* Classification */}
@@ -370,7 +502,12 @@ export default function NewProductPage() {
 
           <button
             type="submit"
-            disabled={saving || loadingOptions || brands.length === 0 || categories.length === 0}
+            disabled={
+              saving ||
+              loadingOptions ||
+              brands.length === 0 ||
+              categories.length === 0
+            }
             className="flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? (
