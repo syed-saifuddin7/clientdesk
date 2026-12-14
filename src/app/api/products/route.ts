@@ -4,7 +4,7 @@ import { pool } from "@/lib/database";
 import { auth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { headers } from "next/headers";
-
+import { logAuditEvent } from "@/lib/audit-log";
 const STORAGE_BUCKET = "product-images";
 
 async function getAuthenticatedSession() {
@@ -296,34 +296,72 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await pool.query(
-      `INSERT INTO public.products (
-        name,
-        sku,
-        description,
-        image_url,
-        image_path,
-        price,
-        stock,
-        brand_id,
-        category_id,
-        user_id
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      RETURNING id`,
-      [
-        name,
-        sku || null,
-        description || null,
-        imageUrl,
-        imagePath,
-        price,
-        stock,
-        brandId,
-        categoryId,
-        session.user.id,
-      ]
-    );
+    const client = await pool.connect();
+
+let productId: number;
+
+try {
+  await client.query("BEGIN");
+
+      const result = await client.query(
+        `INSERT INTO public.products (
+          name,
+          sku,
+          description,
+          image_url,
+          image_path,
+          price,
+          stock,
+          brand_id,
+          category_id,
+          user_id
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        RETURNING id`,
+        [
+          name,
+          sku || null,
+          description || null,
+          imageUrl,
+          imagePath,
+          price,
+          stock,
+          brandId,
+          categoryId,
+          session.user.id,
+        ]
+      );
+
+      productId = Number(result.rows[0].id);
+
+      await logAuditEvent(
+        {
+          userId: session.user.id,
+          action: "product.created",
+          entityType: "product",
+          entityId: productId,
+          description: `Created product "${name}"`,
+          newValues: {
+            name,
+            sku: sku || null,
+            description: description || null,
+            price,
+            stock,
+            brandId: Number(brandId),
+            categoryId: Number(categoryId),
+            imageUrl,
+          },
+        },
+        client
+      );
+
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
 
     const productResult = await pool.query(
       `SELECT
@@ -350,7 +388,7 @@ export async function POST(request: Request) {
         AND c.user_id = p.user_id
        WHERE p.id = $1
          AND p.user_id = $2`,
-      [result.rows[0].id, session.user.id]
+      [productId, session.user.id]
     );
 
     return NextResponse.json(productResult.rows[0], {
@@ -491,9 +529,18 @@ export async function PUT(request: Request) {
 
     // Get the current image before updating the product.
     const currentResult = await pool.query(
-      `SELECT image_url, image_path
-       FROM public.products
-       WHERE id = $1 AND user_id = $2`,
+      `SELECT
+        name,
+        sku,
+        description,
+        image_url,
+        image_path,
+        price,
+        stock,
+        brand_id,
+        category_id
+      FROM public.products
+      WHERE id = $1 AND user_id = $2`,
       [id, session.user.id]
     );
 
@@ -573,43 +620,128 @@ export async function PUT(request: Request) {
         session.user.id
       );
 
-    const result = await pool.query(
-      `UPDATE public.products
-       SET
-         name = $1,
-         sku = $2,
-         description = $3,
-         image_url = $4,
-         image_path = $5,
-         price = $6,
-         stock = $7,
-         brand_id = $8,
-         category_id = $9,
-         updated_at = NOW()
-       WHERE id = $10
-         AND user_id = $11
-       RETURNING id`,
-      [
-        name,
-        sku,
-        description,
-        imageUrl,
-        imagePath,
-        price,
-        stock,
-        brandId,
-        categoryId,
-        id,
-        session.user.id,
-      ]
-    );
+    const client = await pool.connect();
 
-    if (result.rowCount === 0) {
-      return NextResponse.json(
-        { error: "Product not found" },
-        { status: 404 }
-      );
+try {
+  await client.query("BEGIN");
+
+  const result = await client.query(
+    `UPDATE public.products
+     SET
+       name = $1,
+       sku = $2,
+       description = $3,
+       image_url = $4,
+       image_path = $5,
+       price = $6,
+       stock = $7,
+       brand_id = $8,
+       category_id = $9,
+       updated_at = NOW()
+     WHERE id = $10
+       AND user_id = $11
+     RETURNING id`,
+    [
+      name,
+      sku,
+      description,
+      imageUrl,
+      imagePath,
+      price,
+      stock,
+      brandId,
+      categoryId,
+      id,
+      session.user.id,
+    ]
+  );
+
+  if (result.rowCount === 0) {
+    await client.query("ROLLBACK");
+
+    return NextResponse.json(
+      { error: "Product not found" },
+      { status: 404 }
+    );
+  }
+
+  const oldValues = {
+    name: currentProduct.name,
+    sku: currentProduct.sku,
+    description: currentProduct.description,
+    price: currentProduct.price,
+    stock: currentProduct.stock,
+    brandId: Number(currentProduct.brand_id),
+    categoryId: Number(currentProduct.category_id),
+    imageUrl: currentProduct.image_url,
+  };
+
+  const newValues = {
+    name,
+    sku,
+    description,
+    price,
+    stock,
+    brandId,
+    categoryId,
+    imageUrl,
+  };
+
+  await logAuditEvent(
+    {
+      userId: session.user.id,
+      action: "product.updated",
+      entityType: "product",
+      entityId: id,
+      description: `Updated product "${name}"`,
+      oldValues,
+      newValues,
+    },
+    client
+  );
+
+  const imageChanged =
+    currentProduct.image_url !== imageUrl ||
+    currentProduct.image_path !== imagePath;
+
+  if (imageChanged) {
+    let imageAction: string;
+
+    if (!currentProduct.image_url && imageUrl) {
+      imageAction = "product.image.uploaded";
+    } else if (currentProduct.image_url && !imageUrl) {
+      imageAction = "product.image.removed";
+    } else {
+      imageAction = "product.image.replaced";
     }
+
+    await logAuditEvent(
+      {
+        userId: session.user.id,
+        action: imageAction,
+        entityType: "product",
+        entityId: id,
+        description: `Product image ${
+          imageAction.split(".").pop()
+        } for "${name}"`,
+        oldValues: {
+          imageUrl: currentProduct.image_url,
+        },
+        newValues: {
+          imageUrl,
+        },
+      },
+      client
+    );
+  }
+
+  await client.query("COMMIT");
+} catch (error) {
+  await client.query("ROLLBACK");
+  throw error;
+} finally {
+  client.release();
+}
 
     // Delete the previous image only after the database update succeeds.
     if (oldImagePath && oldImagePath !== imagePath) {
@@ -672,7 +804,11 @@ export async function PUT(request: Request) {
 }
 
 // DELETE: Delete an existing product
+
+// DELETE: Delete an existing product
 export async function DELETE(request: Request) {
+  let client;
+
   try {
     const session = await getAuthenticatedSession();
 
@@ -693,14 +829,34 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const productResult = await pool.query(
-      `SELECT image_url, image_path
+    client = await pool.connect();
+
+    let imagePath: string | null = null;
+
+    await client.query("BEGIN");
+
+    const productResult = await client.query(
+      `SELECT
+         id,
+         name,
+         sku,
+         description,
+         image_url,
+         image_path,
+         price,
+         stock,
+         brand_id,
+         category_id
        FROM public.products
-       WHERE id = $1 AND user_id = $2`,
+       WHERE id = $1
+         AND user_id = $2
+       FOR UPDATE`,
       [productId, session.user.id]
     );
 
     if (productResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+
       return NextResponse.json(
         { error: "Product not found" },
         { status: 404 }
@@ -709,11 +865,11 @@ export async function DELETE(request: Request) {
 
     const product = productResult.rows[0];
 
-    const imagePath =
+    imagePath =
       getOwnedStoragePath(product.image_path, session.user.id) ||
       getStoragePathFromUrl(product.image_url, session.user.id);
 
-    const result = await pool.query(
+    const result = await client.query(
       `DELETE FROM public.products
        WHERE id = $1
          AND user_id = $2
@@ -722,23 +878,55 @@ export async function DELETE(request: Request) {
     );
 
     if (result.rowCount === 0) {
+      await client.query("ROLLBACK");
+
       return NextResponse.json(
         { error: "Product not found" },
         { status: 404 }
       );
     }
 
+    await logAuditEvent(
+      {
+        userId: session.user.id,
+        action: "product.deleted",
+        entityType: "product",
+        entityId: productId,
+        description: `Deleted product "${product.name}"`,
+        oldValues: {
+          name: product.name,
+          sku: product.sku,
+          description: product.description,
+          price: product.price,
+          stock: product.stock,
+          brandId: Number(product.brand_id),
+          categoryId: Number(product.category_id),
+          imageUrl: product.image_url,
+        },
+      },
+      client
+    );
+
+    await client.query("COMMIT");
+
+    // Remove the storage image only after the database transaction succeeds.
     await deleteStorageImage(imagePath);
 
     return NextResponse.json({
       message: "Product deleted successfully",
     });
   } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK");
+    }
+
     console.error("DELETE product error:", error);
 
     return NextResponse.json(
       { error: "Failed to delete product" },
       { status: 500 }
     );
+  } finally {
+    client?.release();
   }
 }

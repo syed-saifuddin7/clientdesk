@@ -4,6 +4,7 @@ import { pool } from "@/lib/database";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { randomUUID } from "crypto";
+import { logAuditEvent } from "@/lib/audit-log";
 
 async function getAuthenticatedSession() {
   return auth.api.getSession({
@@ -12,10 +13,6 @@ async function getAuthenticatedSession() {
 }
 
 // GET: Fetch all orders belonging to the authenticated user
-
-// GET: Fetch orders belonging to the authenticated user
-// Optional: filter by customer_id
-
 export async function GET(request: Request) {
   try {
     const session = await getAuthenticatedSession();
@@ -170,7 +167,6 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-
     const customerId = body.customer_id;
 
     // Validate customer ID
@@ -268,9 +264,9 @@ export async function POST(request: Request) {
     }
 
     if (
-      (body.notes !== undefined &&
-        body.notes !== null &&
-        typeof body.notes !== "string")
+      body.notes !== undefined &&
+      body.notes !== null &&
+      typeof body.notes !== "string"
     ) {
       return NextResponse.json(
         { error: "Order notes must be valid text" },
@@ -492,6 +488,29 @@ export async function POST(request: Request) {
       [orderId, session.user.id]
     );
 
+    // Record order creation in audit log
+    await logAuditEvent(
+      {
+        userId: session.user.id,
+        action: "order.created",
+        entityType: "order",
+        entityId: Number(orderId),
+        description: `Created order ${orderNumber}`,
+        newValues: {
+          orderNumber,
+          customerId: Number(customerId),
+          items: orderItems,
+          subtotal: (subtotalCents / 100).toFixed(2),
+          discount: (discountCents / 100).toFixed(2),
+          tax: (taxCents / 100).toFixed(2),
+          total: (totalCents / 100).toFixed(2),
+          status: createdOrder.rows[0].status,
+          notes,
+        },
+      },
+      client
+    );
+
     // Commit transaction
     await client.query("COMMIT");
 
@@ -525,8 +544,6 @@ export async function POST(request: Request) {
     client?.release();
   }
 }
-
-
 
 // PUT: Update an existing order
 export async function PUT(request: Request) {
@@ -599,6 +616,24 @@ export async function PUT(request: Request) {
 
     const order = orderResult.rows[0];
 
+    // Capture existing order items before any changes
+    const oldItemsResult = await client.query(
+      `SELECT
+         product_id,
+         product_name,
+         sku,
+         unit_price,
+         quantity,
+         line_total
+       FROM public.order_items
+       WHERE order_id = $1
+         AND user_id = $2
+       ORDER BY id ASC`,
+      [orderId, session.user.id]
+    );
+
+    const oldItems = oldItemsResult.rows;
+
     // Check whether this order already has payments
     const paymentResult = await client.query(
       `SELECT COALESCE(SUM(amount), 0) AS paid_amount
@@ -610,7 +645,6 @@ export async function PUT(request: Request) {
 
     const hasPayments =
       Number(paymentResult.rows[0].paid_amount) > 0;
-
 
     // Cancellation safety checks
     if (body.status === "Cancelled") {
@@ -664,7 +698,6 @@ export async function PUT(request: Request) {
         { status: 409 }
       );
     }
-
 
     // Protect financial records once payments exist
     const financialFieldsProvided =
@@ -968,6 +1001,62 @@ export async function PUT(request: Request) {
        ORDER BY id ASC`,
       [orderId, session.user.id]
     );
+
+    // Record order update in audit log
+    const updatedOrder = updatedResult.rows[0];
+
+    await logAuditEvent(
+      {
+        userId: session.user.id,
+        action: "order.updated",
+        entityType: "order",
+        entityId: orderId,
+        description: `Updated order ${order.order_number}`,
+        oldValues: {
+          customerId: order.customer_id,
+          subtotal: order.subtotal,
+          discount: order.discount,
+          tax: order.tax,
+          total: order.total,
+          notes: order.notes,
+          status: order.status,
+          items: oldItems,
+        },
+        newValues: {
+          customerId,
+          subtotal: updatedOrder.subtotal,
+          discount: updatedOrder.discount,
+          tax: updatedOrder.tax,
+          total: updatedOrder.total,
+          notes,
+          status,
+          items: itemsResult.rows,
+        },
+      },
+      client
+    );
+
+    // Record status changes separately
+    if (order.status !== status) {
+      await logAuditEvent(
+        {
+          userId: session.user.id,
+          action:
+            status === "Cancelled"
+              ? "order.cancelled"
+              : "order.status_changed",
+          entityType: "order",
+          entityId: orderId,
+          description:
+            status === "Cancelled"
+              ? `Cancelled order ${order.order_number}`
+              : `Changed order ${order.order_number} status from ${order.status} to ${status}`,
+          oldValues: { status: order.status },
+          newValues: { status },
+        },
+        client
+      );
+    }
 
     await client.query("COMMIT");
 

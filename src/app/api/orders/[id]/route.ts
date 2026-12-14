@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { pool } from "@/lib/database";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
+import { logAuditEvent } from "@/lib/audit-log";
 
 async function getAuthenticatedSession() {
   return auth.api.getSession({
@@ -184,7 +185,7 @@ export async function DELETE(
 
     // Lock the order and verify ownership
     const orderResult = await client.query(
-      `SELECT id, order_number
+      `SELECT *
        FROM public.orders
        WHERE id = $1
          AND user_id = $2
@@ -201,6 +202,24 @@ export async function DELETE(
         { status: 404 }
       );
     }
+
+    const order = orderResult.rows[0];
+
+    // Fetch order items before deletion
+    const itemsResult = await client.query(
+      `SELECT
+         product_id,
+         product_name,
+         sku,
+         unit_price,
+         quantity,
+         line_total
+       FROM public.order_items
+       WHERE order_id = $1
+         AND user_id = $2
+       ORDER BY id ASC`,
+      [orderId, session.user.id]
+    );
 
     // Do not delete orders with payment history
     const paymentsResult = await client.query(
@@ -224,6 +243,30 @@ export async function DELETE(
         { status: 409 }
       );
     }
+
+    // Record deletion before removing the order
+    await logAuditEvent(
+      {
+        userId: session.user.id,
+        action: "order.deleted",
+        entityType: "order",
+        entityId: Number(order.id),
+        description: `Deleted order ${order.order_number}`,
+        oldValues: {
+          orderNumber: order.order_number,
+          customerId: order.customer_id,
+          orderDate: order.order_date,
+          status: order.status,
+          subtotal: order.subtotal,
+          discount: order.discount,
+          tax: order.tax,
+          total: order.total,
+          notes: order.notes,
+          items: itemsResult.rows,
+        },
+      },
+      client
+    );
 
     // Delete order items first
     await client.query(

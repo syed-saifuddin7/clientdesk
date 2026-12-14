@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { pool } from "@/lib/database";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
+import { logAuditEvent } from "@/lib/audit-log";
 
 async function getAuthenticatedSession() {
   return auth.api.getSession({
@@ -108,7 +109,7 @@ export async function POST(request: Request) {
 
     await client.query("BEGIN");
 
-    // Lock the order to prevent simultaneous 
+    // Lock the order to prevent simultaneous payment updates.
     const orderResult = await client.query(
       `SELECT id, order_number, total, status
        FROM public.orders
@@ -138,7 +139,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Calculate the current outstanding balance
+    // Calculate the current outstanding balance.
     const paymentSummary = await client.query(
       `SELECT COALESCE(SUM(amount), 0) AS paid_amount
        FROM public.payments
@@ -174,7 +175,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Insert payment record
+    // Insert payment record.
     const paymentResult = await client.query(
       `INSERT INTO public.payments (
          order_id,
@@ -202,6 +203,8 @@ export async function POST(request: Request) {
       ]
     );
 
+    const payment = paymentResult.rows[0];
+
     const newPaidCents = paidCents + amountCents;
     const newOutstandingCents =
       totalCents - newPaidCents;
@@ -211,12 +214,38 @@ export async function POST(request: Request) {
         ? "Paid"
         : "Partially Paid";
 
+    // Record payment activity in the same transaction.
+    await logAuditEvent(
+      {
+        userId: session.user.id,
+        action: "payment.recorded",
+        entityType: "payment",
+        entityId: Number(payment.id),
+        description: `Recorded a ${body.payment_method} payment of ${(amountCents / 100).toFixed(2)} for order ${order.order_number}.`,
+        newValues: {
+          paymentId: Number(payment.id),
+          orderId: Number(order.id),
+          orderNumber: order.order_number,
+          amount: (amountCents / 100).toFixed(2),
+          paymentMethod: body.payment_method,
+          paymentDate: payment.payment_date,
+          previousPaidAmount: (paidCents / 100).toFixed(2),
+          newPaidAmount: (newPaidCents / 100).toFixed(2),
+          outstandingAmount: (
+            newOutstandingCents / 100
+          ).toFixed(2),
+          paymentStatus,
+        },
+      },
+      client
+    );
+
     await client.query("COMMIT");
 
     return NextResponse.json(
       {
         message: "Payment recorded successfully",
-        payment: paymentResult.rows[0],
+        payment,
         payment_summary: {
           order_number: order.order_number,
           order_total: (totalCents / 100).toFixed(2),
@@ -243,7 +272,6 @@ export async function POST(request: Request) {
     client.release();
   }
 }
-
 
 export async function GET() {
   try {

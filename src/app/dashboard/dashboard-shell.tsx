@@ -27,6 +27,7 @@ import {
   LayoutDashboard,
   Users,
   ChartNoAxesCombined,
+  History,
   Settings,
   LogOut,
   ChevronDown,
@@ -39,7 +40,7 @@ import {
   Tag,
   Tags,
   Package,
-  ShoppingCart,
+  ShoppingCart, 
 } from "lucide-react";
 
 export default function DashboardLayout({
@@ -87,6 +88,11 @@ export default function DashboardLayout({
       href: "/dashboard/analytics",
       icon: ChartNoAxesCombined,
     },
+    {
+      name: "Activity Logs",
+      href: "/dashboard/activity-logs",
+      icon: History,
+    },
   ];
 
   const warehouseItems = [
@@ -120,6 +126,7 @@ export default function DashboardLayout({
     if (pathname.startsWith("/dashboard/customers")) return "Customers";
     if (pathname.startsWith("/dashboard/orders")) return "Orders";
     if (pathname.startsWith("/dashboard/analytics")) return "Analytics";
+    if (pathname.startsWith("/dashboard/activity-logs")) return "Activity Logs";
     if (pathname.startsWith("/dashboard/brands")) return "Brands";
     if (pathname.startsWith("/dashboard/categories")) return "Categories";
     if (pathname.startsWith("/dashboard/products")) return "Products";
