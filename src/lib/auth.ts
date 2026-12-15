@@ -19,4 +19,9 @@ export const auth = betterAuth({
         });
         },
   },
+  trustedOrigins: [
+  "https://clientdesk.devs.li",
+  "https://clientdesk.vercel.app",
+  "http://localhost:3000",
+  ],
 });
