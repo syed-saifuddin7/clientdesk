@@ -117,7 +117,7 @@ export default function ForgotPassword() {
 
           <div className="mt-6 text-center">
             <Link
-              href="/"
+              href="/login"
               className="inline-flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300"
             >
               <ArrowLeft size={16} />
