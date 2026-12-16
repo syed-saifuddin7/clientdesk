@@ -14,7 +14,7 @@
 </p>
 A modern CRM and business management application built with Next.js, TypeScript, and Supabase. ClientDesk helps businesses manage customers, products, orders, and business analytics through a clean, responsive dashboard.
 
-**Live Demo:** [https://clientdesk.vercel.app](https://clientdesk1.vercel.app)  
+**Live Demo:** [https://clientdesk.devs.li](https://clientdesk.devs.li)  
 **GitHub Repository:** [https://github.com/syed-saifuddin7/clientdesk](https://github.com/syed-saifuddin7/clientdesk)
 
 ---
