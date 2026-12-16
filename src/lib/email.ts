@@ -11,7 +11,7 @@ export async function sendPasswordResetEmail({
   url: string;
 }) {
   const { data, error } = await resend.emails.send({
-    from: "ClientDesk <onboarding@clientdesk.dev>",
+    from: "ClientDesk <onboarding@resend.dev>",
     to,
     subject: "Reset your ClientDesk password",
     html: `
