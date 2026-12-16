@@ -218,7 +218,7 @@ export default function Dashboard() {
         </h1>
 
         <p className="mt-2 text-muted-foreground">
-          Here`&apos`s what`&apos`s happening with your business today.
+          Here&apos;s what&apos;s happening with your business today.
         </p>
       </div>
 
